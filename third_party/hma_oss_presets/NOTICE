@@ -1,0 +1,20 @@
+HMA-OSS preset package-name lists
+
+Source:  https://github.com/frknkrc44/HMA-OSS
+Commit:  9094d7db1682b680947e468c72d760e3334304ce (2026-11-18)
+License: GNU Affero General Public License v3.0 (see LICENSE in this directory)
+
+The HMA-OSS rule data used by tools/uid-seccomp-module/sync/ is reproduced as
+package-name data so that the synced hidden list matches what HMA-OSS itself
+computes:
+
+- exact preset membership lists (detector_apps, root_apps, sus_apps,
+  custom_rom, xposed, accessibility_apps, shizuku_dhizuku) in presets_data.h;
+- Constants.packagesShouldNotHide (the packages HMA-OSS never hides);
+- RiskyPackageUtils.explicitlyIgnoredPackages (treated as GMS-connected);
+- the HMA-OSS package name itself for the xposed preset.
+
+No HMA-OSS source code is included.
+
+These lists remain HMA-OSS project data and are distributed under AGPL-3.0.
+The rest of this module is licensed under Apache-2.0.
