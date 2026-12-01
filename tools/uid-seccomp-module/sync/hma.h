@@ -53,6 +53,9 @@ struct SyncResult {
     std::string source;
     std::string system_source;
     std::string config_text;
+    // Plain "callerAppId targetAppId" lines for the GPL-2.0-only fgetpriority
+    // LKM. No package names or HMA data cross this boundary.
+    std::string lkm_text;
     std::vector<Caller> callers;
     std::vector<std::pair<std::string, std::string>> skipped_callers;
     size_t rules = 0;

@@ -9,13 +9,13 @@
 
 namespace {
 
-constexpr std::string_view kVersion = "1.0";
+constexpr std::string_view kVersion = "1.1";
 
 void usage() {
     std::fprintf(stderr,
                  "usage:\n"
                  "  sync-tool --config PATH [--preset-cache PATH] --packages PATH "
-                 "[--system PATH] --out PATH --report PATH\n"
+                 "[--system PATH] --out PATH --report PATH [--lkm-out PATH]\n"
                  "  sync-tool --config PATH [--preset-cache PATH] --packages PATH "
                  "[--system PATH] --list CALLER\n"
                  "  sync-tool --version\n");
@@ -37,6 +37,7 @@ int main(int argc, char** argv) {
     std::string system_path;
     std::string out_path;
     std::string report_path;
+    std::string lkm_path;
     std::string list_caller;
     std::string system_source;
 
@@ -58,6 +59,8 @@ int main(int argc, char** argv) {
             out_path = argv[++i];
         } else if (arg == "--report" && has_value) {
             report_path = argv[++i];
+        } else if (arg == "--lkm-out" && has_value) {
+            lkm_path = argv[++i];
         } else if (arg == "--system-source" && has_value) {
             system_source = argv[++i];
         } else if (arg == "--list" && has_value) {
@@ -105,6 +108,7 @@ int main(int argc, char** argv) {
     result.system_source = system_source;
     const std::string report = hma_sync::report_json(result, presets);
     if (!out_path.empty() && !write_file(out_path, result.config_text)) return fail("cannot write " + out_path);
+    if (!lkm_path.empty() && !write_file(lkm_path, result.lkm_text)) return fail("cannot write " + lkm_path);
     if (!report_path.empty() && !write_file(report_path, report)) return fail("cannot write " + report_path);
     std::printf("%s\n", report.c_str());
     return 0;

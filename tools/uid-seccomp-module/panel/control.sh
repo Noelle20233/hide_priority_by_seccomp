@@ -16,6 +16,8 @@ PMALL=$STORE/pm.all
 PMSYS=$STORE/pm.system
 HMA_CONFIG=$STORE/hma-config
 HMA_CACHE=$STORE/hma-cache
+LKM=$STORE/lkm-rules
+LKMNEW=$STORE/lkm-rules.new
 LOCK=$STORE/.lock
 LOG=$STORE/sync.log
 CRITICAL='android com.android.systemui me.weishu.kernelsu me.bmax.apatch com.topjohnwu.magisk'
@@ -75,6 +77,36 @@ validate_config() {
         }
         END { if (NR < 1) exit 1 }
     ' "$1"
+}
+
+# fgetpriority contract: one "callerAppId targetAppId" pair per line, with
+# targetAppId optionally "*". It is app ids only, so no HMA/AGPL data crosses
+# into the GPL-2.0-only LKM.
+validate_lkm_rules() {
+    [ -f "$1" ] || return 1
+    [ "$(wc -c < "$1")" -le 1048575 ] || return 1
+    awk '
+        /^[[:space:]]*$/ { next }
+        NF != 2 { exit 1 }
+        {
+            c = $1; t = $2
+            if (c !~ /^[0-9][0-9][0-9][0-9][0-9]$/) exit 1
+            v = c + 0
+            if (v < 10000 || v > 19999) exit 1
+            if (++n > 4096) exit 1
+            if (t == "*") next
+            if (t !~ /^[0-9][0-9][0-9][0-9][0-9]$/) exit 1
+            v = t + 0
+            if (v < 10000 || v > 19999) exit 1
+            if (c == t) exit 1
+        }
+    ' "$1"
+}
+
+clear_lkm_rules() {
+    : > "$STORE/.lkm.new" || return 1
+    chmod 600 "$STORE/.lkm.new"
+    mv -f "$STORE/.lkm.new" "$LKM"
 }
 
 # The manual editor still writes the original package list.
@@ -351,9 +383,10 @@ do_sync() {
     source_label=$(head -n 1 "$STORE/package-source" 2>/dev/null || printf 'unknown')
     set -- --config "$dir/config.json" --packages "$STORE/pm.all.new" \
            --system "$STORE/pm.system.new" --system-source "$source_label" \
-           --out "$STORE/config.synced.new" --report "$REPORT.new"
+           --out "$STORE/config.synced.new" --report "$REPORT.new" \
+           --lkm-out "$LKMNEW"
     [ -z "$cache" ] || set -- "$@" --preset-cache "$cache"
-    rm -f "$STORE/config.synced.new" "$REPORT.new"
+    rm -f "$STORE/config.synced.new" "$REPORT.new" "$LKMNEW"
     rc=0
     limit 25 "$tool" "$@" >>"$LOG" 2>&1 || rc=$?
     if [ "$rc" -ne 0 ] || [ ! -s "$STORE/config.synced.new" ] || ! grep -q '"ok":true' "$REPORT.new" 2>/dev/null; then
@@ -363,21 +396,45 @@ do_sync() {
         else
             report_error "sync-tool failed with code $rc"
         fi
-        rm -f "$STORE/config.synced.new"
+        rm -f "$STORE/config.synced.new" "$LKMNEW"
         release_lock
         return 1
     fi
     log_line "sync ok"
     enabled=$(read_enabled)
+    if [ "$enabled" = enabled=0 ]; then
+        : > "$LKMNEW"
+    fi
+    if [ ! -f "$LKMNEW" ]; then
+        report_error "generated fgetpriority rules are missing"
+        rm -f "$STORE/config.synced.new"
+        release_lock
+        return 1
+    fi
+    # The kernel table is capped at 4096 pairs. Keep the Zygisk config complete
+    # and give the LKM the first 4096 generated pairs instead of failing sync.
+    if [ "$(wc -l < "$LKMNEW")" -gt 4096 ]; then
+        head -n 4096 "$LKMNEW" > "$LKMNEW.cap"
+        mv -f "$LKMNEW.cap" "$LKMNEW"
+        log_line "lkm-rules truncated to 4096 pairs"
+    fi
+    if ! validate_lkm_rules "$LKMNEW"; then
+        report_error "generated fgetpriority rules are invalid"
+        rm -f "$STORE/config.synced.new" "$LKMNEW"
+        release_lock
+        return 1
+    fi
+    chmod 600 "$LKMNEW"
     { printf '%s\n' "$enabled"; tail -n +2 "$STORE/config.synced.new"; } > "$STORE/config.synced.merged"
     if ! validate_config "$STORE/config.synced.merged"; then
         report_error "generated configuration is invalid"
-        rm -f "$STORE/config.synced.new" "$STORE/config.synced.merged"
+        rm -f "$STORE/config.synced.new" "$STORE/config.synced.merged" "$LKMNEW"
         release_lock
         return 1
     fi
     chmod 600 "$STORE/config.synced.merged"
     mv -f "$STORE/config.synced.merged" "$SYNCED"
+    mv -f "$LKMNEW" "$LKM"
     mv -f "$REPORT.new" "$REPORT"
     mv -f "$STORE/pm.all.new" "$PMALL"
     mv -f "$STORE/pm.system.new" "$PMSYS"
@@ -404,6 +461,9 @@ switch_mode() {
     else
         install_active "$MANUAL" || return 1
         printf 'manual\n' > "$MODE"
+        # Manual mode has no HMA-expanded pair set; never leave stale kernel
+        # pairs hiding apps after the source changed.
+        clear_lkm_rules || true
         rm -f "$STORE/last-error"
     fi
     return 0
@@ -428,6 +488,11 @@ set_enabled() {
     fi
     if [ "$value" = 1 ]; then
         rm -f "$CURRENT/disable" "$PENDING/disable"
+    fi
+    if [ "$(read_mode)" = hma-oss ] && [ "$value" = 1 ]; then
+        do_sync >/dev/null 2>&1 || true
+    else
+        clear_lkm_rules || true
     fi
     rm -f "$STORE/last-error"
 }

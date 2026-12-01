@@ -278,6 +278,13 @@ SyncResult build(const Config& config, const Presets& presets, const Packages& p
             result.config_text += buffer;
         }
         result.config_text += '\n';
+
+        for (const uint32_t app_id : targets) {
+            char line[24];
+            std::snprintf(line, sizeof(line), "%u %u\n",
+                          caller_pkg->second.app_id, app_id);
+            result.lkm_text += line;
+        }
     }
     return result;
 }

@@ -67,6 +67,7 @@ su -c 'sh /data/adb/modules/cq_uid_seccomp/control.sh diag'
 3. 优先读取 `/data/system/packages.list`（包名、UID、安装来源），不再依赖 `pm`；不可用时枚举 `/data/user/0/*` 的应用数据目录，用目录属主还原 UID；最后才回退到 `pm`/`cmd`。系统应用标记在文本来源下为近似值，面板会提示。
 4. 按 HMA-OSS 的判定顺序为每个 caller 计算隐藏目标：`extraAppList` / `extraOppositeAppList` → 模板 → 预设 → 白名单 / 系统应用例外，并处理 Play Store/GMS 例外。
 5. 生成 `caller|appId,...` 形式的活动配置，供 Zygisk 模块在应用启动时安装 seccomp 规则。
+6. 同时生成 `/data/adb/cq_uid_seccomp/lkm-rules`，每行 `callerAppId targetAppId`（target 可为 `*`）。该文件只含应用 ID，不含包名、HMA 预设或 AGPL 数据，供 GPL-2.0-only 的 fgetpriority LKM 通过它的 `fgpctl` 独立读取。切换回手动列表时该文件会被清空，手动规则仍由 Zygisk 路径处理。
 
 规则按“应用 ID”保存，Zygisk 模块会结合 caller 所在的用户计算最终 UID，因此工作资料中的同一应用也能正确匹配。
 
